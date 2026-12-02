@@ -191,10 +191,12 @@ func trackCommand(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		tr := track.BuildTree(f, readLive(*tf.hc, *tf.herdr), now, *tf.quietAfter)
+		live := readLive(*tf.hc, *tf.herdr)
+		tr := track.BuildTree(f, live, now, *tf.quietAfter)
 		if tr.Queue > 0 {
 			tr.OrganizerWaits = organizerWaits(*tf.hc, filepath.Dir(path))
 		}
+		tr.Reading = progressReading(*tf.hc, filepath.Dir(path), live)
 		if *tf.asJSON {
 			return writeJSON(stdout, tr)
 		}

@@ -154,6 +154,38 @@ type Tree struct {
 	// OrganizerWaits: items wait for the filing pane, which is up but reports no
 	// status (on Claude's folder-trust dialog or a login screen, seen in companion/eval/filing).
 	OrganizerWaits *OrganizerWait `json:"organizer_waits,omitempty"`
+	// Reading: what the progress loop reads, so an empty page can say why it's empty.
+	Reading *Reading `json:"reading,omitempty"`
+}
+
+// Reading is what the progress loop reads. It files what is typed into Claude Code panes only (watchTerms):
+// Panes counts the live ones, and Others names the other agents running in live panes, which it doesn't read.
+// PassMs and Error are its last pass: when it ran (unix ms, 0 never) and what it failed on.
+type Reading struct {
+	On     bool     `json:"on"`
+	Panes  int      `json:"panes"`
+	Others []string `json:"others"`
+	PassMs int64    `json:"pass_ms"`
+	Error  string   `json:"error,omitempty"`
+}
+
+// ReadingOf counts the panes in live the progress loop reads and names the other agents', leaving out the
+// filing pane at skip.
+func ReadingOf(live Live, skip string) Reading {
+	r := Reading{Others: []string{}}
+	seen := map[string]bool{}
+	for _, t := range live.HC {
+		if t.State != "live" || t.Address == skip || t.Agent == "" {
+			continue
+		}
+		if t.Agent == "claude-code" {
+			r.Panes++
+		} else if t.Status != "" && !seen[t.Agent] {
+			seen[t.Agent] = true
+			r.Others = append(r.Others, t.Agent)
+		}
+	}
+	return r
 }
 
 // A OrganizerWait is the filing pane to open.

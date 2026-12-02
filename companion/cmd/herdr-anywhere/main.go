@@ -41,7 +41,7 @@ import (
 )
 
 // A var so a test can build two versions of this program.
-var version = "0.3.12"
+var version = "0.3.13"
 
 const defaultPort = "7681"
 

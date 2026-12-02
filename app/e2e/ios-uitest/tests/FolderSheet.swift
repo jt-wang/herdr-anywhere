@@ -2,7 +2,7 @@ import XCTest
 // Run by e2e/ios-keyboard.sh after TypeIn. New space's folder sheet with the software keyboard up, over a home with more
 // folders than fit (the script makes them): its title, search, list and Use this folder stay between the status bar and
 // the keyboard, while the list scrolls, the search filters with the keyboard's keys and a folder is browsed and used;
-// then Rename space's field and Save, also with the keyboard up. Notes each frame to $OUT as well as asserting.
+// then Rename space's field and Save, also with the keyboard up, and Rename space opening again with the name it was given. Notes each frame to $OUT as well as asserting.
 final class FolderSheet: XCTestCase {
   // Each failure into $OUT too, as it happens: the script prints that file whatever xcodebuild says.
   override func record(_ issue: XCTIssue) {
@@ -115,18 +115,35 @@ final class FolderSheet: XCTestCase {
     el("space-spios").tap()
     if !el("space-more").waitForExistence(timeout: 5) { el("space-spios").tap() }
     XCTAssertTrue(el("space-more").waitForExistence(timeout: 10), "the space did not open")
-    el("space-more").tap()
-    let item = app.descendants(matching: .any)["Rename space"].firstMatch
-    XCTAssertTrue(item.waitForExistence(timeout: 5), "no Rename space")
-    item.tap()
-    XCTAssertTrue(el("rename").waitForExistence(timeout: 5), "Rename space opens no field")
-    XCTAssertTrue(waitKb(), "Rename space brings no keyboard onto the screen")
-    sleep(2); shot("rename")
+    func openRename(_ step: String) {
+      el("space-more").tap()
+      let item = app.descendants(matching: .any)["Rename space"].firstMatch
+      XCTAssertTrue(item.waitForExistence(timeout: 5), "\(step): no Rename space")
+      item.tap()
+      XCTAssertTrue(el("rename").waitForExistence(timeout: 5), "\(step): Rename space opens no field")
+      XCTAssertTrue(waitKb(), "\(step): Rename space brings no keyboard onto the screen")
+      sleep(2)
+    }
+    func save(_ step: String) {
+      el("rename-save").tap()
+      let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: el("rename"))
+      XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "\(step): Save does not close Rename space")
+    }
+    openRename("rename"); shot("rename")
     clear(el("rename"), "the name", "rename"); clear(el("rename-save"), "Save", "rename")
-    note("saving")
-    el("rename-save").tap()
-    let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: el("rename"))
-    XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "Save does not close Rename space")
-    note("saved")
+    // The space has no name of its own yet (named after its folder): give it one, then open Rename again. The field
+    // starts with that name, so Save untouched keeps it; it opened empty, and Save made the name empty.
+    el("rename").typeText("acme")
+    note("saving acme")
+    save("rename")
+    sleep(2)
+    openRename("rename again"); shot("rename-again")
+    // The text field inside the input's container, which holds the id: the container itself has no value.
+    let box = el("rename"), text = box.textFields.firstMatch.exists ? box.textFields.firstMatch : box.textViews.firstMatch
+    XCTAssertTrue(text.exists, "rename again: no text field in Rename space's input")
+    let named = text.value as? String ?? ""
+    note("rename again: the field holds \"\(named)\"")
+    XCTAssertEqual(named, "acme", "Rename space opens without the name the space has")
+    save("rename again")
   }
 }

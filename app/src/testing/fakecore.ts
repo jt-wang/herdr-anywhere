@@ -30,6 +30,9 @@ export class FakeCore implements Pipe {
   home = '/Users/sam'
   shell = '/bin/zsh'
   installed = ['claude', 'codex']
+  /** A Windows computer: machine.exec runs a line in cmd.exe, which has no printf, and the shell is PowerShell
+   *  (its path in `shell`, or '' for none answering). */
+  windows = false
   /** `git status --porcelain=v2 --branch` output by folder, for the spaces list's branch. */
   git = new Map<string, string>()
   private framed = false
@@ -115,7 +118,9 @@ export class FakeCore implements Pipe {
     const t: FakeTerm = {
       address, name: params.name ?? null, state: 'live', pid: 1000 + this.nextT, argv: params.argv?.length ? params.argv : [this.shell],
       cwd: params.cwd ?? this.home, labels: params.labels ?? {}, keep: !!params.keep, parent: params.parent ?? null, title: '',
-      cols: 80, rows: 24, created_ms: 1, screen: 'exact', status: null, records: {}, reported: false, foreground: { name: 'zsh', argv: ['zsh'], cwd: params.cwd ?? this.home },
+      cols: 80, rows: 24, created_ms: 1, screen: 'exact', status: null, records: {}, reported: false,
+      // On Windows what runs in front is what it was started as (PowerShell running the agent); elsewhere a shell.
+      foreground: this.windows && params.argv?.length ? { name: 'pwsh.exe', argv: params.argv, cwd: params.cwd ?? this.home } : { name: 'zsh', argv: ['zsh'], cwd: params.cwd ?? this.home },
     }
     this.terms.set(address, t)
     this.emit('created', address, t)
@@ -281,12 +286,26 @@ export class FakeCore implements Pipe {
       }
       case 'machine.list': return ok({ machines: this.machines })
       case 'machine.exec': {
-        const line: string = pr.line ?? ''
+        const line: string = pr.line ?? (pr.argv ?? []).join(' ')
         const own = this.onExec?.(line)
         if (own) return ok({ code: own.code ?? 0, stdout: b64utf8(own.stdout), stderr: b64utf8(own.stderr ?? ''), ms: 1, signal: null, timed_out: false })
+        const done = (code: number, out: string, err = '') => ok({ code, stdout: b64utf8(out), stderr: b64utf8(err), ms: 1, signal: null, timed_out: false })
+        if (this.windows && pr.line && !line.startsWith('git ')) {
+          return done(1, '', `'${line.split(' ')[0]}' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n`)
+        }
+        if (this.windows && pr.argv) {
+          const [exe, ...args] = pr.argv as string[]
+          const script = args[args.length - 1]
+          if (exe === 'powershell.exe' && script.includes('USERPROFILE')) return done(0, `${this.home}\r\n${this.shell || 'powershell.exe'}\r\n`)
+          if (exe === this.shell && script.includes('Get-Command')) {
+            const asked = [...script.matchAll(/'([^']*)'/g)].map((m) => m[1])
+            return done(0, asked.filter((c) => this.installed.includes(c)).map((c) => `herdr-has:${c}\r\n`).join('') + 'herdr-check-complete\r\n')
+          }
+          return fail('not_found', `cannot start ${exe}: program not found`)
+        }
         let stdout = ''
         if (line.includes('$HOME')) stdout = `${this.home}\n${this.shell}\n`
-        else if (line.includes('herdr-has')) stdout = this.installed.map((c) => `herdr-has:${c}\n`).join('')
+        else if (line.includes('herdr-has')) stdout = this.installed.map((c) => `herdr-has:${c}\n`).join('') + 'herdr-check-complete\n'
         else if (line.startsWith('git ')) {
           const g = this.git.get(pr.cwd ?? '')
           if (g === undefined) return ok({ code: 128, stdout: '', stderr: btoa('not a git repository'), ms: 1, signal: null, timed_out: false })

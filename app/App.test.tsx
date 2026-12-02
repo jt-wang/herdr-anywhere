@@ -380,6 +380,35 @@ test('+ offers the agents installed on the computer and starts one with its task
   await app.waitFor('id:terminal-t1')
 })
 
+test('on a Windows computer + offers the agents installed there; one that npm installed shows under its space as that agent (GitHub #7)', async () => {
+  const app = await open('./fixtures/fake.tsx', { host: { params: { scene: 'windows' } } })
+  await app.waitFor('text:Antigravity')
+  expect(app.shows('text:Pi')).toBe(true)
+  await app.press('id:new')
+  await app.press('id:folder-use')
+  await app.waitFor('id:new-pi')
+  for (const id of ['id:new-opencode', 'id:new-antigravity', 'id:new-terminal']) expect(app.shows(id)).toBe(true)
+  expect(app.count('id:new-claude')).toBe(0)
+  await app.press('id:new-pi')
+  await app.type('id:task', 'fix the login bug')
+  await app.press('id:start')
+  await app.waitFor('id:pane-header')
+})
+
+test('when the computer cannot say which agents it has, + says why and Try again finds them', async () => {
+  const app = await open('./fixtures/fake.tsx', { host: { params: { scene: 'empty', computer: 'windows', probe: 'fails' } } })
+  await app.waitFor('text:Start a terminal or an agent')
+  await app.press('id:new')
+  await app.press('id:folder-use')
+  await app.waitFor('id:agents-check-failed')
+  expect(app.shows("text:Couldn't check which agents are installed on the computer: pwsh.exe: Access is denied.")).toBe(true)
+  expect(app.count('text:Agents installed on the computer show up here.')).toBe(0)
+  await app.host.send('fake.probe', {})
+  await app.press('id:agents-check-again')
+  await app.waitFor('id:new-pi')
+  expect(app.count('id:agents-check-failed')).toBe(0)
+})
+
 test('+ starts the program picked, with its task; one that does not start says why, and the sheet starts over next time', async () => {
   const app = await open('./fixtures/fake.tsx', { host: { params: { scene: 'empty' } } })
   await app.waitFor('text:Start a terminal or an agent')

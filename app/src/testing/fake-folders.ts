@@ -17,10 +17,12 @@ export class FakeFolders implements FolderApi {
   /** `elsewhere`: folders outside home, as full paths. */
   constructor(private home: string, folders: string[], git: string[] = [], elsewhere: string[] = []) {
     this.sep = /^[A-Za-z]:\\/.test(home) ? '\\' : '/'
-    for (const f of folders) this.add(`${home}${this.sep}${f}`)
+    // `folders` and `git` are under home, written with `/`.
+    const under = (f: string) => `${home}${this.sep}${f.replace(/\//g, this.sep)}`
+    for (const f of folders) this.add(under(f))
     for (const f of elsewhere) this.add(f)
     this.add(home)
-    this.git = new Set(git.map((g) => `${home}${this.sep}${g}`))
+    this.git = new Set(git.map(under))
   }
 
   private root(p: string) { return this.sep === '/' ? '/' : p.slice(0, 3) }

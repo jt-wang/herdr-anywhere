@@ -50,6 +50,38 @@ core.echo = true
 setInterval(() => core.heartbeat(), 15_000)
 if (params.hold) core.holding.add(params.hold)
 ;(globalThis as any).__core = core
+// `computer: "windows"`: a Windows computer, as GitHub #7's: machine.exec runs a line in cmd.exe, agents start in
+// PowerShell 7, and `installed` (commands, comma-separated) are the agents on it. `probe: "fails"`: PowerShell can't
+// say which until a test sends `fake.probe`. With scene "windows": a space of agents npm installed, started as
+// Windows starts them (measured on Windows CI), and the progress page on with no tasks, reading no Claude Code pane.
+const windows = params.computer === 'windows' || scene === 'windows'
+if (windows) {
+  Object.assign(core, { windows: true, home: 'C:\\Users\\sam', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+    installed: (params.installed ?? 'pi,opencode,agy').split(',') })
+  let probeFails = params.probe === 'fails'
+  host.on('fake.probe', () => { probeFails = false })
+  core.onExec = (line) => (probeFails && line.includes('Get-Command') ? { code: 1, stdout: '', stderr: 'pwsh.exe: Access is denied.' } : undefined)
+}
+if (scene === 'windows') {
+  const doc = { spaces: [] as any[] }
+  const npm = 'C:\\Users\\sam\\AppData\\Roaming\\npm'
+  core.addSpace(doc, 'sp1', 'C:\\Users\\sam\\src\\api', '', [
+    { id: 'tb1', argv: ['C:\\Windows\\system32\\cmd.exe', '/c', `${npm}\\agy.cmd`], foreground: true },
+    { id: 'tb2', argv: ['C:\\Program Files\\nodejs\\node.exe', `${npm}/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js`], foreground: true },
+    { id: 'tb3', argv: [core.shell], foreground: true },
+  ])
+  core.docs.set('', { value: doc, version: 1 })
+  memory.set('prefs', JSON.stringify({ opened: 2, progressFirst: true, homeView: params.homeView ?? 'agents', ...(params.prefs ? JSON.parse(params.prefs) : {}) }))
+  const tree = { needs_you: [], just_done: [], tasks: [], closed: [], queue: 0,
+    reading: { on: true, panes: 0, others: ['antigravity', 'pi'], pass_ms: Date.now() - 20_000, error: params.passError ?? '' } }
+  const probe = core.onExec!
+  core.onExec = (line) => {
+    if (line.includes(`track 'tree' '--json'`)) return { stdout: JSON.stringify(tree) }
+    if (line.includes(`progress 'agents'`)) return { stdout: JSON.stringify(AGENTS) }
+    if (line.includes('herdr-anywhere')) return { stdout: '' }
+    return probe(line)
+  }
+}
 const EDIT_MENU = CLAUDE_EDIT_MENU
 if (scene === 'busy' || scene === 'single') {
   const doc = { spaces: [] as any[] }

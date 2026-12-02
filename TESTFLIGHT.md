@@ -2,6 +2,14 @@
 
 A cloud coding agent can request an iOS build through GitHub Actions. Apple signing credentials stay in the repository's `testflight` environment; the agent needs a GitHub token with **Actions: write** and **Contents: read**.
 
+## 0.3.13 (48): agents on a Windows computer, why the progress page is empty
+
+Update the Companion too (it updates itself, or `herdr-anywhere start` after installing 0.3.13).
+
+1. **Add Agent on Windows.** With the Companion on a Windows computer that has agents installed (with npm or otherwise), open a space and tap Add Agent: the agents on the computer are listed, not only Terminal. Start one with a first message: it opens in PowerShell and shows under its space as that agent, also one npm installed.
+2. **When the computer can't be asked.** If the computer can't say which agents it has, Add Agent says why and offers Try again.
+3. **The progress page.** With the progress page on and no tasks yet, the page says it reads Claude Code panes only, how many it's reading, which other agents are running that it doesn't read, and a last pass that failed.
+
 ## 0.3.12 (47): Pi's long chats end at the newest reply, the progress page on Windows
 
 Update the Companion too (it updates itself, or `herdr-anywhere start` after installing 0.3.12).

@@ -87,6 +87,45 @@ test('connecting reads the environment, the machines and an empty layout', async
   expect(store.model.spaces).toEqual([])
 })
 
+test('a Windows computer: its home and PowerShell, the agents it has, and an agent started in PowerShell (GitHub #7)', async () => {
+  const core = new FakeCore()
+  const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+  Object.assign(core, { windows: true, home: 'C:\\Users\\sam', shell: pwsh, installed: ['pi', 'opencode', 'agy'] })
+  const { store } = setup(core)
+  await store.connect()
+  await settle()
+  expect([store.home, store.shell]).toEqual(['C:\\Users\\sam', pwsh])
+  expect(store.installed.get('')).toEqual(['pi', 'opencode', 'agy'])
+  expect(store.installedError.has('')).toBe(false)
+  const r = await store.newSpace({ argv: ['pi'], task: 'fix it' })
+  const run = core.calls.find((c) => c.method === 'terminal.run')!
+  expect(run.params.argv).toEqual([pwsh, '-NoExit', '-Command', "& 'pi' 'fix it'"])
+  await settle()
+  expect(store.program(r.terminal).key).toBe('pi')
+})
+
+test('agents a computer could not be asked about say why, and asking again finds them', async () => {
+  const core = new FakeCore()
+  Object.assign(core, { windows: true, home: 'C:\\Users\\sam', shell: 'powershell.exe' })
+  core.failing.set('machine.exec', 'cannot start powershell.exe: program not found')
+  const { store } = setup(core)
+  await store.connect()
+  await settle()
+  expect(store.installed.get('')).toBe(undefined)
+  expect(store.installedError.get('')).toBe('cannot start powershell.exe: program not found')
+  core.failing.delete('machine.exec')
+  await store.refreshInstalled(undefined)
+  expect(store.shell).toBe('powershell.exe')
+  // A probe that ran and failed says all it said, on one line.
+  core.onExec = (line) => (line.includes('Get-Command') ? { code: 1, stdout: '', stderr: "'pwsh' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n" } : undefined)
+  await store.refreshInstalled(undefined)
+  expect(store.installedError.get('')).toBe("'pwsh' is not recognized as an internal or external command, operable program or batch file.")
+  core.onExec = undefined
+  await store.refreshInstalled(undefined)
+  expect(store.installed.get('')).toEqual(['claude', 'codex'])
+  expect(store.installedError.has('')).toBe(false)
+})
+
 test('background events still alert without refreshing Git, and returning refreshes the folder', async () => {
   const { core, store, advance } = setup()
   const doc = { spaces: [] as any[] }
