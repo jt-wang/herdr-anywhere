@@ -4,6 +4,15 @@
 import { expect, open, test } from 'nsh/test'
 
 // These run in Chinese with the Chinese scene; the page in every language is below.
+test('with no tasks, the page says it reads Claude Code panes only, the agents it leaves, and a last pass that failed (GitHub #7)', async () => {
+  const app = await open('./fixtures/fake.tsx', { host: { params: { scene: 'windows', homeView: 'progress', passError: 'watch: hc ls: exit status 1' } } })
+  await app.waitFor('id:progress-empty')
+  expect(app.shows("text:No tasks yet. What you ask Claude Code in its panes is sorted into tasks here. Other agents' panes aren't read yet.")).toBe(true)
+  expect(app.shows('text:No Claude Code pane is open on the computer.')).toBe(true)
+  expect(app.shows('text:Running, not read: Antigravity, Pi.')).toBe(true)
+  expect(app.shows('text:The last pass failed: watch: hc ls: exit status 1. To see more, run herdr-anywhere progress once on the computer.')).toBe(true)
+})
+
 const progress = (locale = 'zh-Hans') => open('./fixtures/fake.tsx', { host: { params: { scene: 'progress' } }, locale, clock: {} })
 const ran = (app: any): string[] => JSON.parse(app.storage()['fake-exec'] ?? '[]')
 

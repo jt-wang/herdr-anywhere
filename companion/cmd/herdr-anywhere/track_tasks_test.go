@@ -236,9 +236,14 @@ func TestTurningProgressOnScansTheOpenPanesOnce(t *testing.T) {
 	if f, _ := st.Load(); len(f.Queue) != 1 {
 		t.Fatalf("scanned twice: %+v", f.Queue)
 	}
-	// The tree offers nothing to answer.
-	if js := trackOK(t, []string{"--file", filepath.Join(state, "track.json"), "--hc", hc, "--herdr", "-"})("tree", "--json"); strings.Contains(js, `"scan"`) {
+	// The tree offers nothing to answer, and says when the loop last ran.
+	js := trackOK(t, []string{"--file", filepath.Join(state, "track.json"), "--hc", hc, "--herdr", "-"})("tree", "--json")
+	if strings.Contains(js, `"scan"`) {
 		t.Fatalf("tree still offers a scan: %s", js)
+	}
+	var tr struct{ Reading track.Reading }
+	if err := json.Unmarshal([]byte(js), &tr); err != nil || !tr.Reading.On || time.Since(time.UnixMilli(tr.Reading.PassMs)) > time.Minute {
+		t.Fatalf("reading: %v %s", err, js)
 	}
 }
 
@@ -533,5 +538,39 @@ func TestAfterAnUpdateTheOpenPanesAreScannedOnceMore(t *testing.T) {
 	progressTick(w, hc, state, st, &log)
 	if f, _ := st.Load(); len(f.Queue) != 1 {
 		t.Fatalf("scanned again on the next pass: %+v", f.Queue)
+	}
+}
+
+// The progress page's empty state says what the loop reads: Claude Code panes only, the other agents it leaves, and
+// how its last pass went (GitHub #7: every pane ran Antigravity, and the page sat empty).
+func TestTrackTreeSaysWhatProgressReads(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "track.json")
+	hc, herdr := fakeLists(t, `{"terminals":[
+		{"address":"t1","state":"live","status":"working","agent":"claude-code"},
+		{"address":"t2","state":"live","status":"idle","agent":"antigravity"},
+		{"address":"t3","state":"live","status":"idle","agent":"antigravity"},
+		{"address":"t4","state":"live","agent":"pwsh"},
+		{"address":"t5","state":"finished","status":"done","agent":"pi"}]}`, `{"result":{"agents":[]}}`)
+	ok := trackOK(t, []string{"--file", file, "--hc", hc, "--herdr", herdr})
+	var tr struct{ Reading *track.Reading }
+	read := func() track.Reading {
+		t.Helper()
+		js := ok("tree", "--json")
+		if err := json.Unmarshal([]byte(js), &tr); err != nil || tr.Reading == nil {
+			t.Fatalf("%v\n%s", err, js)
+		}
+		return *tr.Reading
+	}
+	if r := read(); r.On || r.Panes != 1 || strings.Join(r.Others, ",") != "antigravity" || r.PassMs != 0 || r.Error != "" {
+		t.Fatalf("off, never ran: %+v", r)
+	}
+	for name, body := range map[string]string{"progress.json": `{"on":true}`, "progress-pass.json": `{"ms":1700000000000,"error":"watch: hc ls: exit status 1"}`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := read(); !r.On || r.PassMs != 1700000000000 || r.Error != "watch: hc ls: exit status 1" {
+		t.Fatalf("on, last pass failed: %+v", r)
 	}
 }

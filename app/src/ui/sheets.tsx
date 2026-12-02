@@ -37,6 +37,10 @@ export function NewSheet(props: { store: Store; target: Signal<NewTarget | null>
     const have = s.installed.get('')
     return have ? startable().filter((p) => p.agent && have.includes(p.run![0])) : []
   })
+  // The agents couldn't be read: why, and a way to ask again once it's fixed on the computer.
+  const checkFailed = () => { rev(); return s.installedError.get('') || '' }
+  const checking = signal(false)
+  const checkAgain = async () => { checking.set(true); try { await s.refreshInstalled(undefined) } finally { checking.set(false) } }
   const close = () => { props.target.set(null); picked.set(null); task.set(''); folder.set(''); picking.set(true); error.set(''); busy.set(false) }
   const where = () => {
     rev()
@@ -97,7 +101,14 @@ export function NewSheet(props: { store: Store; target: Signal<NewTarget | null>
                 <Text class="text-[15px] text-foreground">{p().name}</Text>
               </View>
             )}</Each>
-            <If when={!agents().length}><Text class="text-[12px] text-sidebar-foreground px-2 py-1">{t('agentsShowUp')}</Text></If>
+            <If when={checkFailed()} else={
+              <If when={!agents().length}><Text class="text-[12px] text-sidebar-foreground px-2 py-1">{t('agentsShowUp')}</Text></If>
+            }>{(why) => (
+              <View testID="agents-check-failed" class="flex-row items-center gap-2 px-2 py-1">
+                <Text class="flex-1 text-[12px] text-sidebar-foreground">{t('agentsCantCheck', { why: why() })}</Text>
+                <Button label={checking() ? t('checking') : t('tryAgain')} kind="plain" testID="agents-check-again" disabled={checking()} onPress={() => void checkAgain()} />
+              </View>
+            )}</If>
           </View>
         }>{(p) => (
           <View class="gap-2">

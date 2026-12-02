@@ -50,6 +50,19 @@ function hashColor(s: string) {
   return PALETTE[h % PALETTE.length]
 }
 
+/** The agents' npm packages. On Windows npm's PowerShell shim (`pi.ps1`) runs `node <prefix>/node_modules/<package>/…/cli.js`
+ *  (measured on Windows CI with pi 1.7.0), whose script names say nothing; the package does. */
+const NPM: Record<string, string> = {
+  '@anthropic-ai/claude-code': 'claude', '@openai/codex': 'codex', '@earendil-works/pi-coding-agent': 'pi',
+  '@mariozechner/pi-coding-agent': 'pi', 'opencode-ai': 'opencode', '@github/copilot': 'copilot', '@sourcegraph/amp': 'amp',
+  '@google/gemini-cli': 'gemini',
+}
+function npmPackage(path: string): [string, Entry] | undefined {
+  const m = /.*node_modules[/\\]((?:@[^/\\]+[/\\])?[^/\\]+)/.exec(path)
+  const key = m && NPM[m[1].replace('\\', '/')]
+  return key ? [key, PROGRAMS.programs[key]] : undefined
+}
+
 /** The program a terminal shows as: the agent's own report (`app`), else what it runs. */
 export function programOf(app: string | undefined | null, argv: string[]): Program {
   if (app) {
@@ -59,10 +72,18 @@ export function programOf(app: string | undefined | null, argv: string[]): Progr
   if (argv.length > 4 && PROGRAMS.shells.includes(base(argv[0])) && argv[1].startsWith('-') && argv[1].endsWith('c') && argv[2].includes('"$@"')) {
     return programOf(undefined, argv.slice(4))
   }
+  // On Windows: `pwsh -NoExit -Command "& 'codex' ..."`, as agentArgv starts one there.
+  const words = argv.length === 4 && PROGRAMS.shells.includes(base(argv[0])) && argv[1] === '-NoExit' && argv[2] === '-Command' ? powershellWords(argv[3]) : null
+  if (words) return programOf(undefined, words)
+  // On Windows a program npm installed is a `.cmd` file, which runs as `cmd.exe /c <name>.cmd`: the program is the file.
+  const run = base(argv[0] ?? '').toLowerCase() === 'cmd' ? cmdRuns(argv.slice(1)) : null
+  if (run) return programOf(undefined, run)
   const first = argv[0] !== undefined ? base(argv[0]) : undefined
   if (first === undefined) return shown('shell', PROGRAMS.programs.shell, undefined, true, false)
   if (PROGRAMS.interpreters.includes(first)) {
     for (const arg of argv.slice(1).filter((a) => !a.startsWith('-'))) {
+      const pkg = npmPackage(arg)
+      if (pkg) return shown(pkg[0], pkg[1], undefined, false, false)
       const name = base(arg)
       const stem = ['.js', '.mjs', '.cjs', '.ts', '.py', '.rb'].reduce((s, x) => (s.endsWith(x) ? s.slice(0, -x.length) : s), name)
       const f = find(stem)
@@ -90,18 +111,76 @@ export function startable(): Program[] {
   return keys.map((k) => ({ ...shown(k, PROGRAMS.programs[k], undefined, false, true), run: [...PROGRAMS.programs[k].run!] }))
 }
 
+/** `/c <name>.cmd args` (or `/d /s /c "<line>"`, as Node starts one): the `.cmd` or `.bat` file's name and its
+ *  arguments, or null for anything else cmd.exe runs. */
+function cmdRuns(args: string[]): string[] | null {
+  const i = args.findIndex((a) => !/^\/[a-z]$/i.test(a))
+  if (i < 1 || !/^\/[ck]$/i.test(args[i - 1])) return null
+  let rest = args.slice(i)
+  if (rest.length === 1) {
+    // `/s` takes the line's outer quotes off: `""C:\x\pi.cmd" -p"` runs `"C:\x\pi.cmd" -p`.
+    const line = /^"".*"$/.test(rest[0]) ? rest[0].slice(1, -1) : rest[0]
+    const m = /^"([^"]*)"\s*(.*)$/.exec(line) ?? /^(\S+)\s*(.*)$/.exec(line)
+    if (!m) return null
+    rest = [m[1], ...m[2].split(/\s+/).filter(Boolean)]
+  }
+  const name = rest[0].split(/[/\\]/).pop() ?? ''
+  const stem = /\.(cmd|bat)$/i.exec(name) ? name.slice(0, -4) : ''
+  return stem ? [stem, ...rest.slice(1)] : null
+}
+
+/** PowerShell's single quotes, which include the curly ones (herdr-app programs.rs). */
+const PS_QUOTES = "'\u2018\u2019\u201A\u201B"
+const psQuote = (w: string) => `'${[...w].map((c) => (PS_QUOTES.includes(c) ? c + c : c)).join('')}'`
+/** `& 'prog' 'arg 1'`: a command for PowerShell's `-Command`, each word quoted. */
+const powershellLine = (cmd: string[]) => `& ${cmd.map(psQuote).join(' ')}`
+/** The words back from powershellLine, or null for any other command. */
+function powershellWords(line: string): string[] | null {
+  if (!line.startsWith('& ')) return null
+  const words: string[] = []
+  let i = 2
+  while (i < line.length) {
+    if (line[i] === ' ') { i++; continue }
+    if (!PS_QUOTES.includes(line[i])) return null
+    let w = ''
+    for (i++; i < line.length; i++) {
+      if (PS_QUOTES.includes(line[i])) {
+        if (PS_QUOTES.includes(line[i + 1] ?? '')) { w += line[++i]; continue }
+        break
+      }
+      w += line[i]
+    }
+    i++
+    words.push(w)
+  }
+  return words
+}
+
+/** Whether `shell` is PowerShell, the shell agents start in on a Windows computer. */
+export const powershell = (shell: string) => ['pwsh', 'powershell'].includes(base(shell).toLowerCase())
+
 /** An agent with its first message, in a shell that stays when the agent exits (herdr-app window.rs `agent_argv`). */
 export function agentArgv(argv: string[] | undefined, task: string | undefined, on: string | undefined, shell: string): string[] | undefined {
   if (!argv || !argv.length) return undefined
   const t = task?.trim()
   const cmd = t ? [...argv, t] : [...argv]
   if (on) return ['sh', '-c', '"$@"; exec "${SHELL:-sh}" -i', 'sh', ...cmd]
+  if (powershell(shell)) return [shell, '-NoExit', '-Command', powershellLine(cmd)]
   return [shell, '-ic', '"$@"; exec "$0" -i', shell, ...cmd]
 }
 
-/** The `command -v` probe herdr-app runs to see which agents are installed (programs.rs `installed`). */
-export const INSTALLED_PROBE = 'for c; do command -v "$c" >/dev/null 2>&1 && echo "herdr-has:$c"; done'
-export function parseInstalled(out: string, commands: string[]): string[] {
+/** The `command -v` probe herdr-app runs to see which agents are installed (programs.rs `installed`). It ends with
+ *  herdr-check-complete, so a shell that failed to run it is told from one that found nothing. */
+export const INSTALLED_PROBE = 'for c; do command -v "$c" >/dev/null 2>&1 && echo "herdr-has:$c"; done; echo herdr-check-complete'
+/** The same probe in PowerShell, the shell agents start in on Windows (programs.rs `installed_powershell`). */
+export function installedPowershell(shell: string, commands: string[]): string[] {
+  const list = commands.map(psQuote).join(',')
+  return [shell, '-NoLogo', '-Command',
+    `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); foreach($c in @(${list})){ if(Get-Command $c -ErrorAction SilentlyContinue){ 'herdr-has:' + $c } }; 'herdr-check-complete'`]
+}
+/** The commands the probe found, or null when it didn't finish. */
+export function parseInstalled(out: string, commands: string[]): string[] | null {
+  if (!out.split(/\r?\n/).some((l) => l.trim() === 'herdr-check-complete')) return null
   const found = new Set(out.split('herdr-has:').slice(1).map((s) => s.trim().split(/\s+/)[0]))
   return commands.filter((c) => found.has(c))
 }

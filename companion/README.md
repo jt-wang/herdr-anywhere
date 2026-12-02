@@ -107,5 +107,5 @@ own scratch session (`HC_SESSION=hmtest-<random>`, scratch XDG dirs, stopped wit
 Tailcat's real relays and opens `/hc` through its forwarder; it needs the internet and `hc`.
 
 Dependencies: `github.com/coder/websocket` (ISC), `github.com/mdp/qrterminal/v3` (MIT) and its `rsc.io/qr` (BSD-3-Clause),
-TailPocket (`github.com/jt-wang/tailpocket` v0.3.6, MIT; its SDKs for the phone apps are copied into
-the repository's `third_party/tailpocket-e197f3e`; it brings in `tailscale.com` and `github.com/tailscale/tailcat`).
+TailPocket (`github.com/jt-wang/tailpocket` v0.4.1, MIT; its SDKs for the phone apps are copied into
+the repository's `third_party/tailpocket-6be3af0`; it brings in `tailscale.com` and `github.com/tailscale/tailcat`).

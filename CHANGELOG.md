@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.13
+
+iOS build 48. The phone app and the Companion both changed; an installed Companion updates itself.
+
+- Windows: Add Agent lists the agents installed on the computer instead of only Terminal. The phone asked the computer's shell with POSIX commands, which cmd.exe can't run, and the failure read as no agents; it now asks PowerShell. An agent it starts opens in PowerShell (pwsh when installed, else Windows PowerShell) and stays there when it exits, as Herdr starts it.
+- If the computer can't be asked which agents it has, Add Agent says why and offers Try again, instead of showing none.
+- Windows: an agent installed with npm shows under its space as that agent, whether npm's .cmd or PowerShell script starts it, instead of as a plain terminal or as node. Checked with pi, opencode and a stand-in for Antigravity's agy on Windows x64 and Arm.
+- The progress page, while it has no tasks, says it reads only Claude Code panes for now, how many it's reading, which other agents are running that it doesn't read, and when its last pass failed, with the command to see more.
+- Built on TailPocket v0.4.1 (jt-wang/tailpocket@6be3af0). On Android, the page the pairing scanner shows when the camera is denied follows the phone's light or dark theme, so its text is readable (before, dark grey on black), and the status bar icons follow it too.
+- Known issue: on iPhone, a swipe back from the left edge now and then still doesn't start and the page stays, as in 0.3.12 (about 1 swipe in 300 in our tests); swipe again.
+
 ## v0.3.12
 
 iOS build 47. The phone app and the Companion both changed; an installed Companion updates itself.

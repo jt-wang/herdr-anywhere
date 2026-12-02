@@ -460,28 +460,61 @@ func progressTick(w *watch.Watcher, hc, state string, st *track.Store, log io.Wr
 	if !progressOn(state) {
 		return
 	}
+	failed := ""
+	fail := func(what string, err error) {
+		failed = fmt.Sprintf("%s: %v", what, err)
+		fmt.Fprintf(log, "progress: %s\n", failed)
+	}
 	// Turning the page on is the yes to sorting what the open panes hold already;
 	// after an update that gives a scan more to go on, they are sorted once more.
 	if f, err := st.Load(); err == nil && (f.ScanAnswer == "" || f.ScanAnswer == "yes" && f.ScanFormat < track.ScanFormat) {
 		if ids, _, err := scanPanes(w, hc, st, time.Now()); err != nil {
-			fmt.Fprintf(log, "progress: scan: %v\n", err)
+			fail("scan", err)
 		} else {
 			fmt.Fprintf(log, "progress: scanned, %d queued\n", len(ids))
 		}
 	}
 	if err := w.Tick(); err != nil {
-		fmt.Fprintf(log, "progress: watch: %v\n", err)
+		fail("watch", err)
 	}
 	// A pane that stopped on a task: the filing pane says what became of it.
 	live := readLive(hc, "-")
 	if err := st.Update(func(f *track.File) error { f.QueueStops(live, time.Now()); return nil }); err != nil {
-		fmt.Fprintf(log, "progress: stops: %v\n", err)
+		fail("stops", err)
 	}
 	if did, err := organizerKick(hc, state, st, time.Now()); err != nil {
-		fmt.Fprintf(log, "progress: organizer: %v\n", err)
+		fail("organizer", err)
 	} else if did != "" {
 		fmt.Fprintf(log, "progress: %s\n", did)
 	}
+	b, _ := json.Marshal(progressPass{Ms: time.Now().UnixMilli(), Error: failed})
+	if err := os.WriteFile(filepath.Join(state, "progress-pass.json"), append(b, '\n'), 0o600); err != nil {
+		fmt.Fprintf(log, "progress: %v\n", err)
+	}
+}
+
+// progressPass is the progress loop's last pass (<state>/progress-pass.json): when it ran, and what it failed on.
+type progressPass struct {
+	Ms    int64  `json:"ms"`
+	Error string `json:"error,omitempty"`
+}
+
+// progressReading is what the progress loop reads, for the page (track tree): the filing pane's own is not one of them.
+func progressReading(hcFlag, state string, live track.Live) *track.Reading {
+	skip := ""
+	home, _ := os.UserHomeDir()
+	if hc, _, err := hcbin.Resolve(hcFlag, exec.LookPath, home); err == nil {
+		if t, err := roleFind(hc, loadOrganizer(state).Name, organizerRole); err == nil && t != nil {
+			skip = t.Address
+		}
+	}
+	r := track.ReadingOf(live, skip)
+	r.On = progressOn(state)
+	var p progressPass
+	if b, err := os.ReadFile(filepath.Join(state, "progress-pass.json")); err == nil && json.Unmarshal(b, &p) == nil {
+		r.PassMs, r.Error = p.Ms, p.Error
+	}
+	return &r
 }
 
 func progressOn(state string) bool {
