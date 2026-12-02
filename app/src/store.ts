@@ -9,7 +9,7 @@ import { captureDoc, replaceDoc, captureView, applyView, type View } from './mod
 import { Terminals, cleanTitle, type Term } from './model/terminals.ts'
 import { AgentList, tellingTitle, type AgentInfo } from './model/agents.ts'
 import { PIN_ORDER, missingPlaces, moveWrites, pinOrder, placeAfterLast, type Write } from './model/pin-order.ts'
-import { programOf, agentArgv, INSTALLED_PROBE, parseInstalled, startable, type Program } from './model/programs.ts'
+import { programOf, agentArgv, INSTALLED_PROBE, installedPowershell, parseInstalled, powershell, startable, type Program } from './model/programs.ts'
 const AGENT_KEYS = new Set(startable().map((p) => p.key))
 import { addresses, find, modBlock, panes, parentOf, terminalOf, type Axis, type Node } from './model/layout.ts'
 import { recentFolders } from './model/folders.ts'
@@ -243,6 +243,8 @@ export class Store {
   private gitInfo = new Map<string, FolderInfo>() // the last lookup per folder, for panes that open there before the next
   private dirty = false
   installed = new Map<string, string[]>()
+  /** Why the agents installed on a computer couldn't be read, by machine ('' for this one); none once they were. */
+  installedError = new Map<string, string>()
   /** Blocked agents' menus read off their screens (model/menu.ts); a key with no menu was read and had none. */
   private menus = new Map<string, Menu | undefined>()
 
@@ -585,12 +587,27 @@ export class Store {
     return this.hc.call<T>(method, params, opts)
   }
 
+  /** The computer's home and the shell agents start in. A Windows computer runs machine.exec's line in cmd.exe, which
+   *  has no printf: there PowerShell says them, and agents start in PowerShell 7 (pwsh) when it's installed, else in
+   *  the Windows PowerShell every Windows has, as Herdr starts them (herdr-app window.rs `shell`). */
   private async readEnv() {
     try {
       const r = await this.call('machine.exec', { line: 'printf "%s\\n%s\\n" "$HOME" "$SHELL"', timeout: 10 })
       const [home, shell] = b64text(r.stdout).split('\n')
-      this.home = home || ''
-      this.shell = shell || '/bin/zsh'
+      if (r.code === 0 && home.startsWith('/')) {
+        this.home = home
+        this.shell = shell || '/bin/zsh'
+        return
+      }
+    } catch {}
+    try {
+      const r = await this.call('machine.exec', { argv: ['powershell.exe', '-NoLogo', '-NoProfile', '-Command',
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $env:USERPROFILE; $p = Get-Command pwsh.exe -ErrorAction SilentlyContinue; if ($p) { $p.Source } else { 'powershell.exe' }"], timeout: 15 })
+      const [home, shell] = b64text(r.stdout).split(/\r?\n/)
+      if (r.code === 0 && /^[A-Za-z]:\\/.test(home) && shell) {
+        this.home = home
+        this.shell = shell
+      }
     } catch {}
   }
 
@@ -1844,14 +1861,32 @@ export class Store {
     return { code: r.code as number | null, stdout: b64text(r.stdout), stderr: b64text(r.stderr) }
   }
 
+  /** Which agents a computer can start, asked of the shell they start in (herdr-app programs.rs `installed`). A probe
+   *  that fails says why, instead of reading as no agents installed. */
   async refreshInstalled(on: string | undefined) {
     const commands = startable().map((p) => p.run![0])
+    const key = on ?? ''
+    let why = ''
+    // Asked again after the computer's shell couldn't be read either: read it first.
+    if (!on && !this.home) await this.readEnv()
     try {
-      const words = commands.map((c) => `'${c.replace(/'/g, '')}'`).join(' ')
-      const r = await this.exec(`${this.shell} -ic ${shQuote(`sh -c '${INSTALLED_PROBE.replace(/'/g, '')}' sh ${words}`)}`, { on, timeout: 15 })
-      this.installed.set(on ?? '', parseInstalled(r.stdout, commands))
-      this.bump()
-    } catch {}
+      let r: { code: number | null; stdout: string; stderr: string }
+      if (!on && powershell(this.shell)) {
+        const x = await this.call('machine.exec', { argv: installedPowershell(this.shell, commands), timeout: 30 })
+        r = { code: x.code, stdout: b64text(x.stdout), stderr: b64text(x.stderr) }
+      } else {
+        const words = commands.map((c) => `'${c.replace(/'/g, '')}'`).join(' ')
+        r = await this.exec(`${this.shell} -ic ${shQuote(`sh -c '${INSTALLED_PROBE.replace(/'/g, '')}' sh ${words}`)}`, { on, timeout: 15 })
+      }
+      const found = r.code === 0 ? parseInstalled(r.stdout, commands) : null
+      if (found) this.installed.set(key, found)
+      else why = r.stderr.trim().split(/\r?\n/).filter(Boolean).pop() || `exit ${r.code}`
+    } catch (e: any) {
+      why = e?.message || String(e)
+    }
+    if (why) this.installedError.set(key, why)
+    else this.installedError.delete(key)
+    this.bump()
   }
 
   private gitKey(t: Term) { return JSON.stringify([machineOfAddress(t.address) ?? null, t.foreground?.cwd ?? t.cwd]) }

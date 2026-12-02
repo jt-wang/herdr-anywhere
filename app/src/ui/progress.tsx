@@ -13,6 +13,7 @@ import { lang, t as w } from '../strings/index.ts'
 import { Glyph, IconButton, statusLabel, useRev } from './kit.tsx'
 import { DOING, statusText } from './agent-row.tsx'
 import { ViewSwitch, type ViewSwitchProps } from './view-switch.tsx'
+import { programOf } from '../model/programs.ts'
 import { alertsFor, Outcomes, type Alert } from '../model/progress-alerts.ts'
 
 export type ProgressActions = {
@@ -303,7 +304,21 @@ export function ProgressHome(props: { data: ProgressData; actions: ProgressActio
         <Each of={home()?.groups ?? []} key={(g) => g.task.id}>{(g) => <Group task={g().task} rows={g().rows} actions={props.actions} />}</Each>
         <If when={home()?.after.length}><View class="mt-3"><Each of={home()!.after} key={(t) => t.id}>{(t) => <TaskRow task={t()} actions={props.actions} testID={`task-${t().id}`} />}</Each></View></If>
         <If when={empty()}>
-          <Text testID="progress-empty" class="mx-4 my-2 text-[13px] text-muted-foreground">{w('progressEmpty')}</Text>
+          <View class="mx-4 my-2 gap-1.5">
+            <Text testID="progress-empty" class="text-[13px] text-muted-foreground">{w('progressEmpty')}</Text>
+            {/* Why it's empty: which panes are read, which agents aren't, and a last pass that failed. */}
+            <If when={tree()?.reading}>{(r) => (
+              <View class="gap-1.5">
+                <Text testID="progress-reading" class="text-[13px] text-muted-foreground">{r().panes ? w('progressReadingPanes', { n: r().panes }) : w('progressNoClaudePane')}</Text>
+                <If when={r().others.length}>
+                  <Text testID="progress-not-read" class="text-[13px] text-muted-foreground">{w('progressNotRead', { agents: r().others.map((a) => programOf(a, []).name).join(', ') })}</Text>
+                </If>
+                <If when={r().error}>
+                  <Text testID="progress-pass-failed" class="text-[13px] text-destructive">{w('progressPassFailed', { error: r().error })}</Text>
+                </If>
+              </View>
+            )}</If>
+          </View>
         </If>
         <If when={home()?.done.length}>
           <View role="button" testID="progress-done-toggle" onPress={() => showDone.set(!showDone())} class="h-10 px-4 mt-3 justify-center active:opacity-70">

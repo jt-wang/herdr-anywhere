@@ -1,0 +1,71 @@
+name: Trial, agents on a Windows computer
+# A trial on its own branch (GitHub #7): the app's own Store (app/e2e/ci/windows-agents.mjs), connected to herdr-core
+# through `hc connect` as the Companion bridges it, on Windows with agents installed as people install them (npm, and a
+# stand-in for Antigravity's agy, which has no npm package): which agents Add Agent offers, how it starts them, and
+# whether the phone shows each one, started by Add Agent or typed into a shell pane, as that agent.
+on:
+  push:
+    branches: ["ci-try-agents-windows"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  agents:
+    name: Agents, Companion on ${{ matrix.os }}
+    if: github.repository == 'jt-wang/herdr-anywhere'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      HERDR_CORE_VERSION: "0.1.22"
+      CORE_SHA256: 37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Install herdr-core
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\herdr-core"
+          $zip = Join-Path $env:RUNNER_TEMP "herdr-core.zip"
+          curl.exe -fsSL --retry 5 --retry-delay 10 "https://releases.herdr.dev/core/$env:HERDR_CORE_VERSION/herdr-core-windows-x86_64.zip" -o $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:CORE_SHA256) { throw "herdr-core doesn't match its sha256" }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $dir
+          & "$dir\herdr-core.exe" --version
+          "HM_HC=$dir\herdr-core.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Agents as people install them
+        run: |
+          npm install -g @earendil-works/pi-coding-agent@1.7.0 opencode-ai@1.19.6
+          if ($LASTEXITCODE) { throw "npm install: $LASTEXITCODE" }
+          $prefix = npm config get prefix
+          Write-Host "npm prefix: $prefix"
+          # Antigravity's agy has no npm package: a stand-in npm-style shim that runs a node program until it's ended.
+          $pkg = Join-Path $prefix "node_modules\agy-stand-in"
+          New-Item -ItemType Directory -Force $pkg | Out-Null
+          Set-Content (Join-Path $pkg "agy.js") "console.log('Antigravity stand-in'); setInterval(() => {}, 1e9)"
+          Set-Content (Join-Path $prefix "agy.cmd") "@ECHO off`r`nnode `"%~dp0\node_modules\agy-stand-in\agy.js`" %*"
+          Get-ChildItem $prefix -File | Where-Object { $_.BaseName -in 'pi', 'opencode', 'agy' } | ForEach-Object { $_.Name }
+          foreach ($c in 'pi', 'opencode', 'agy') { Get-Command $c | Format-Table -AutoSize CommandType, Source | Out-String | Write-Host }
+      - name: The phone's Store against this computer
+        run: |
+          $env:HC_SESSION = 'hmagents'
+          $env:HM_EXPECT = 'pi,opencode,agy'
+          $env:HM_WORK = Join-Path $env:RUNNER_TEMP 'work'
+          New-Item -ItemType Directory -Force $env:HM_WORK | Out-Null
+          Set-Location app
+          node --no-warnings --experimental-transform-types --import ./e2e/ci/nsh-node/register.mjs e2e/ci/windows-agents.mjs
+          $code = $LASTEXITCODE
+          & $env:HM_HC server stop | Out-Host
+          exit $code

@@ -24,6 +24,9 @@ export type Tree = {
   tasks: Task[]; closed: Task[]; queue: number
   /** The filing pane is up but reports no status (a trust dialog or a login screen) while something waits for it. */
   organizerWaits?: { addr: string }
+  /** What the progress loop reads (from a companion that says): the Claude Code panes it reads, the other agents in
+   *  live panes it doesn't, and its last pass. */
+  reading?: { on: boolean; panes: number; others: string[]; passMs: number; error: string }
 }
 
 const list = <T>(v: unknown, f: (x: any) => T): T[] => (Array.isArray(v) ? v.map(f) : [])
@@ -39,6 +42,10 @@ export function parseTree(s: string): Tree {
     justDone: list(v.just_done, (x) => ({ ...task(x), path: list(x.path, String) })),
     tasks: list(v.tasks, task), closed: list(v.closed, task), queue: typeof v.queue === 'number' ? v.queue : 0,
     organizerWaits: v.organizer_waits && typeof v.organizer_waits.addr === 'string' ? { addr: v.organizer_waits.addr } : undefined,
+    reading: v.reading && typeof v.reading === 'object' ? {
+      on: v.reading.on === true, panes: Number(v.reading.panes) || 0, others: list(v.reading.others, String),
+      passMs: Number(v.reading.pass_ms) || 0, error: typeof v.reading.error === 'string' ? v.reading.error : '',
+    } : undefined,
   }
 }
 
