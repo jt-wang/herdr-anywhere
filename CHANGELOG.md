@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A connection that opens but never answers stops saying Connecting… for good: after 10 s the app closes it and tries again, as it does for a line that drops. Before, only the stuck hint's Try again got out of it; coming back to the app or a new network did nothing.
+
 ## v0.3.13
 
 iOS build 48. The phone app and the Companion both changed; an installed Companion updates itself.
