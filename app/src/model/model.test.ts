@@ -2,7 +2,7 @@
 // names things and rings alerts exactly as the desktop does.
 import { expect, test } from 'nsh/test'
 import { Model, folderName, newTab, alert } from './model.ts'
-import { captureDoc, replaceDoc, captureView, applyView } from './doc.ts'
+import { captureDoc, replaceDoc, captureView, applyView, parseView } from './doc.ts'
 import { modBlock, panes, find, parentOf } from './layout.ts'
 
 function modelWithOne() {
@@ -207,6 +207,31 @@ test('focus, zoom and settle are private to a screen', () => {
   applyView(view, other)
   expect(other.tab('c1')!.zoomed).toBe('x1')
   expect(other.tab('c1')!.settled).toBe(12)
+})
+
+test('a saved view read back keeps the parts of the right shape and reads the rest as empty', () => {
+  expect(parseView(null)).toBe(undefined)
+  expect(parseView('view')).toBe(undefined)
+  expect(parseView([])).toBe(undefined)
+  const empty = parseView({ active: null, spaces: null, tabs: null, recent: null, attention: null })!
+  expect([empty.active, empty.spaces, empty.tabs, empty.recent, empty.attention]).toEqual([undefined, {}, {}, [], {}])
+  const m = modelWithOne()
+  applyView(empty, m)
+  expect(m.active).toBe('p1')
+  expect(m.tab('c1')!.focused).toBe('x1')
+  // A view with no recent folders or attention, and a tab's entry of the wrong shape: the rest still applies.
+  const old = parseView({ active: 'p1', spaces: { p1: 'c1' }, tabs: { c1: { zoomed: 'x1', settled: 12, before: null }, c2: 'x' } })!
+  applyView(old, m)
+  expect(m.tab('c1')!.zoomed).toBe('x1')
+  expect(m.tab('c1')!.settled).toBe(12)
+  expect(m.tab('c1')!.before).toEqual([])
+  expect(m.recent).toEqual([])
+  // What captureView saved comes back as it was.
+  m.recent = [{ name: 'acme-api', folder: '/src/acme-api' }]
+  const other = modelWithOne()
+  applyView(parseView(JSON.parse(JSON.stringify(captureView(m))))!, other)
+  expect(other.tab('c1')!.zoomed).toBe('x1')
+  expect(other.recent).toEqual([{ name: 'acme-api', folder: '/src/acme-api' }])
 })
 
 test('a remote round trip qualifies identity but never mod props', () => {

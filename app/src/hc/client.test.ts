@@ -102,6 +102,16 @@ test('a call with no answer times out', async () => {
   await expect(() => hc.call('terminal.list', {})).rejects.toThrow('timed out')
 })
 
+// A line can open and never answer hello: `hc connect` that never starts talking, or a path gone right after the
+// handshake. With no limit, connecting waited on it for good.
+test('a hello with no answer times out', async () => {
+  const core = new FakeCore()
+  core.send = () => {}
+  const failed = await new HcClient(core, { timeoutMs: 20 }).hello().catch((e) => e)
+  expect(failed instanceof HcError && failed.kind).toBe('timeout')
+  expect(String(failed.message)).toBe('hello timed out')
+})
+
 test('a call told to take as long as it needs has no time limit, and fails only when the line goes', async () => {
   const core = new FakeCore()
   const hc = new HcClient(core, { timeoutMs: 20 })

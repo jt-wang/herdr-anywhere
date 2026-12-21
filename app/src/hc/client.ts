@@ -109,10 +109,20 @@ export class HcClient {
     pipe.onClose = (r) => this.lost(r)
   }
 
+  /** Times out like a call: a line that opened and never answers (`hc connect` silent, a path gone right after the
+   *  handshake) otherwise held the connect for good. */
   hello(): Promise<Hello> {
-    const end = traceCall('hello', 0, 0)
+    const ms = this.timeoutMs
+    const end = traceCall('hello', 0, ms)
     return new Promise<Hello>((resolve, reject) => {
-      this.helloWait = { resolve, reject }
+      const timer = ms > 0 ? setTimeout(() => {
+        this.helloWait = undefined
+        reject(new HcError('hello timed out', 'timeout'))
+      }, ms) : undefined
+      this.helloWait = {
+        resolve: (h) => { clearTimeout(timer); resolve(h) },
+        reject: (e) => { clearTimeout(timer); reject(e) },
+      }
       this.pipe.send(enc.encode(JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'hello', params: { framed: true } }) + '\n'))
     }).then((h) => {
       if (h.generation !== 1) throw new HcError(`this core speaks protocol generation ${h.generation}; Herdr Anywhere speaks 1`)
@@ -122,7 +132,7 @@ export class HcClient {
       end('ok')
       return h
     }).catch((e) => {
-      end(e instanceof HcError && e.kind === 'disconnected' ? 'disconnected' : 'error')
+      end(e instanceof HcError && (e.kind === 'disconnected' || e.kind === 'timeout') ? e.kind : 'error')
       throw e
     })
   }

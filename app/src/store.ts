@@ -5,7 +5,7 @@ import type { CliResult, FileApi, ImageApi } from './link.ts'
 import type { Cli } from './model/progress.ts'
 import { HcClient, HcError, type Pipe, type Stream, type StreamHandlers, type Hello } from './hc/client.ts'
 import { Model, type FolderInfo, type Space, type Tab, newTab, local, machineOfAddress, spaceActiveTab, shownNode, focusedPaneOf, withPane } from './model/model.ts'
-import { captureDoc, replaceDoc, captureView, applyView, type View } from './model/doc.ts'
+import { captureDoc, replaceDoc, captureView, applyView, parseView, type View } from './model/doc.ts'
 import { Terminals, cleanTitle, type Term } from './model/terminals.ts'
 import { AgentList, tellingTitle, type AgentInfo } from './model/agents.ts'
 import { PIN_ORDER, missingPlaces, moveWrites, pinOrder, placeAfterLast, type Write } from './model/pin-order.ts'
@@ -294,7 +294,7 @@ export class Store {
       }
       if (!this.savedView && this.io.load) {
         const v = await this.io.load('view')
-        if (v) try { this.savedView = JSON.parse(v) } catch {}
+        if (v) try { this.savedView = parseView(JSON.parse(v)) } catch {}
         const changed = await this.io.load('agents.changed')
         if (changed) try { this.agentList.changed = JSON.parse(changed) } catch {}
         const seen = await this.io.load('seen')

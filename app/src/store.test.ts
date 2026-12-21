@@ -501,6 +501,42 @@ test('a reason that already says what to do keeps its words past STUCK_MS, and c
   void timers
 })
 
+// The view is saved by this app, but storage can give back something else (a damaged write, another build's). One
+// that parsed but had the wrong shape threw inside the first layout read, which marked the layout unavailable with the
+// TypeError's text until the next reconnect: renaming a space or adding a tab failed with it meanwhile.
+test('a saved view of the wrong shape is dropped, and the layout stays editable', async () => {
+  const { core, store, saved } = setup()
+  const doc = { spaces: [] as any[] }
+  core.addSpace(doc, 'sp1', '/Users/sam/src/acme-api', 'acme-api', [{ id: 'tb1', argv: ['claude'] }])
+  core.docs.set('', { value: doc, version: 1 })
+  saved.set('view', JSON.stringify({ active: null, spaces: null, tabs: null, recent: null, attention: null }))
+  await store.connect()
+  await settle()
+  expect(store.slots.get('')?.available).toBe(true)
+  expect(store.slots.get('')?.error).toBe(undefined)
+  store.renameSpace('sp1', 'renamed')
+  expect(store.model.space('sp1')!.name).toBe('renamed')
+})
+
+// A socket the computer took where hello gets no answer (`hc connect` not answering, a path that died right after the
+// handshake) stayed Connecting for good: no retry, and coming back to the app or a new network did nothing while the
+// waiting client was there. Only the stuck hint's Try again ended it.
+test('a line that opens and never answers hello is closed and tried again', async () => {
+  const cores: FakeCore[] = []
+  const timers: (() => void)[] = []
+  const store = new Store({ pipe: () => { const c = new FakeCore(); c.mute = cores.length === 0; cores.push(c); return c },
+    setInterval: (() => 0) as any, clearInterval: (() => {}) as any,
+    setTimeout: ((f: () => void) => { timers.push(f); return 0 }) as any, callTimeoutMs: 20 })
+  void store.connect().catch(() => {})
+  await until(() => store.conn.get() === 'reconnecting')
+  expect(store.conn.get()).toBe('reconnecting')
+  expect(cores[0].closed).toBe(true)
+  timers.shift()!()
+  await settle(20)
+  expect(cores.length).toBe(2)
+  expect(store.conn.get()).toBe('ready')
+})
+
 test("a retry that the tunnel leaves unanswered keeps saying so: the failed retry doesn't turn it into 'asleep or away'", async () => {
   // Over a real tunnel to a stopped Companion each retry's socket ends unanswered after the tunnel's 10 s; 5 s here, so
   // three retries stay within STUCK_MS, after which the stuck hint takes over (tested below).
