@@ -75,6 +75,27 @@ export function captureView(model: Model): View {
   return view
 }
 
+/** A view read back from storage, as parseDoc reads a document: a part of the wrong shape reads as empty, so
+ *  applyView can't throw on it. Not an object at all: no view. */
+export function parseView(value: unknown): View | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const v = value as any
+  const entries = (x: unknown): [string, any][] => (x && typeof x === 'object' && !Array.isArray(x) ? Object.entries(x) : [])
+  const text = (x: unknown) => (typeof x === 'string' ? x : undefined)
+  const view: View = { active: text(v.active), spaces: {}, tabs: {}, recent: [], attention: {} }
+  for (const [id, active] of entries(v.spaces)) view.spaces[id] = text(active)
+  for (const [id, t] of entries(v.tabs)) {
+    if (!t || typeof t !== 'object') continue
+    view.tabs[id] = { focused: text(t.focused), before: Array.isArray(t.before) ? t.before.filter((b: unknown) => typeof b === 'string') : [],
+      zoomed: text(t.zoomed), settled: typeof t.settled === 'number' ? t.settled : undefined }
+  }
+  if (Array.isArray(v.recent)) {
+    for (const r of v.recent) if (typeof r?.name === 'string' && typeof r?.folder === 'string') view.recent.push({ name: r.name, folder: r.folder })
+  }
+  for (const [a, s] of entries(v.attention)) if (s && typeof s === 'object') view.attention[a] = { word: text(s.word), seen: s.seen === true }
+  return view
+}
+
 export function applyView(view: View, model: Model) {
   for (const s of model.spaces) {
     const active = view.spaces[s.id]

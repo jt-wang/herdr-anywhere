@@ -501,6 +501,23 @@ test('a reason that already says what to do keeps its words past STUCK_MS, and c
   void timers
 })
 
+// The view is saved by this app, but storage can give back something else (a damaged write, another build's). One
+// that parsed but had the wrong shape threw inside the first layout read, which marked the layout unavailable with the
+// TypeError's text until the next reconnect: renaming a space or adding a tab failed with it meanwhile.
+test('a saved view of the wrong shape is dropped, and the layout stays editable', async () => {
+  const { core, store, saved } = setup()
+  const doc = { spaces: [] as any[] }
+  core.addSpace(doc, 'sp1', '/Users/sam/src/acme-api', 'acme-api', [{ id: 'tb1', argv: ['claude'] }])
+  core.docs.set('', { value: doc, version: 1 })
+  saved.set('view', JSON.stringify({ active: null, spaces: null, tabs: null, recent: null, attention: null }))
+  await store.connect()
+  await settle()
+  expect(store.slots.get('')?.available).toBe(true)
+  expect(store.slots.get('')?.error).toBe(undefined)
+  store.renameSpace('sp1', 'renamed')
+  expect(store.model.space('sp1')!.name).toBe('renamed')
+})
+
 // A socket the computer took where hello gets no answer (`hc connect` not answering, a path that died right after the
 // handshake) stayed Connecting for good: no retry, and coming back to the app or a new network did nothing while the
 // waiting client was there. Only the stuck hint's Try again ended it.

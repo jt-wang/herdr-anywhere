@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A connection that opens but never answers stops saying Connecting… for good: after 10 s the app closes it and tries again, as it does for a line that drops. Before, only the stuck hint's Try again got out of it; coming back to the app or a new network did nothing.
+- A screen layout saved on the phone that comes back damaged no longer breaks layout edits until the next reconnect (renaming a space or adding a tab failed with "cannot read property … of null"). The parts of it that still make sense are used; the rest is dropped.
 
 ## v0.3.13
 
